@@ -1,0 +1,67 @@
+{% extends "base.html" %}
+
+{% block title %}{% if mode == "create" %}Новый квартал{% else %}Редактирование квартала{% endif %}{% endblock %}
+
+{% block content %}
+<div class="card">
+    <h1>{% if mode == "create" %}Добавление квартала{% else %}Редактирование квартала{% endif %}</h1>
+    <p class="muted">Кладбище: {{ cemetery.name }}</p>
+    <form method="post">
+        {% csrf_token %}
+        {% if form.non_field_errors %}
+            <div class="banner banner--warning">{{ form.non_field_errors }}</div>
+        {% endif %}
+        {{ form.cemetery_id }}
+        <div class="grid-two">
+            <div>
+                <div class="field">
+                    <label for="{{ form.name.id_for_label }}">{{ form.name.label }}</label>
+                    {{ form.name }}
+                    {% if form.name.errors %}<div class="muted">{{ form.name.errors|join:", " }}</div>{% endif %}
+                </div>
+                <div class="field">
+                    <label for="{{ form.status.id_for_label }}">{{ form.status.label }}</label>
+                    {{ form.status }}
+                    {% if form.status.errors %}<div class="muted">{{ form.status.errors|join:", " }}</div>{% endif %}
+                </div>
+                <div class="field">
+                    <label for="{{ form.notes.id_for_label }}">{{ form.notes.label }}</label>
+                    {{ form.notes }}
+                    {% if form.notes.errors %}<div class="muted">{{ form.notes.errors|join:", " }}</div>{% endif %}
+                </div>
+            </div>
+            <div>
+                <div class="grid-two">
+                    <div class="field">
+                        <label for="{{ form.x.id_for_label }}">{{ form.x.label }}</label>
+                        {{ form.x }}
+                    </div>
+                    <div class="field">
+                        <label for="{{ form.y.id_for_label }}">{{ form.y.label }}</label>
+                        {{ form.y }}
+                    </div>
+                </div>
+                <div class="grid-two">
+                    <div class="field">
+                        <label for="{{ form.width.id_for_label }}">{{ form.width.label }}</label>
+                        {{ form.width }}
+                    </div>
+                    <div class="field">
+                        <label for="{{ form.height.id_for_label }}">{{ form.height.label }}</label>
+                        {{ form.height }}
+                    </div>
+                </div>
+                <p class="muted">Эти параметры определяют рабочую зону квартала на карте.</p>
+            </div>
+        </div>
+        <div class="inline-list">
+            <button class="button" type="submit">Сохранить</button>
+            {% if quarter %}
+                <a class="button button-secondary" href="{% url 'cemeteries:quarter-detail' quarter.id %}" style="text-decoration:none;">Отмена</a>
+            {% else %}
+                <a class="button button-secondary" href="{% url 'cemeteries:detail' cemetery.id %}" style="text-decoration:none;">Отмена</a>
+            {% endif %}
+        </div>
+    </form>
+</div>
+{% endblock %}

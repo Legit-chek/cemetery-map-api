@@ -1,0 +1,51 @@
+{% extends "base.html" %}
+{% load ui_labels %}
+
+{% block title %}Захоронения{% endblock %}
+
+{% block content %}
+<div class="card">
+    <h1>Поиск захоронений</h1>
+    <p><a href="{% url 'burials:create' %}">Создать захоронение</a></p>
+    <form method="get" class="filters">
+        <input type="text" name="q" placeholder="ФИО, номер, ответственный" value="{{ request.GET.q }}">
+        <input type="text" name="cemetery_id" placeholder="ID кладбища" value="{{ request.GET.cemetery_id }}">
+        <input type="text" name="quarter_id" placeholder="ID квартала" value="{{ request.GET.quarter_id }}">
+        <select name="status">
+            <option value="">Все статусы</option>
+            <option value="occupied" {% if request.GET.status == "occupied" %}selected{% endif %}>Занято</option>
+            <option value="archived" {% if request.GET.status == "archived" %}selected{% endif %}>Архив</option>
+        </select>
+        <button class="button" type="submit">Найти</button>
+    </form>
+    <p class="muted">Найдено: {{ data.total }}</p>
+    <table>
+        <thead>
+            <tr>
+                <th>ФИО</th>
+                <th>Номер</th>
+                <th>Кладбище</th>
+                <th>Квартал</th>
+                <th>Место</th>
+                <th>Дата захоронения</th>
+                <th>Ответственный</th>
+            </tr>
+        </thead>
+        <tbody>
+            {% for item in data.items %}
+                <tr>
+                    <td><a href="{% url 'burials:detail' item.id %}">{{ item.deceased_full_name }}</a></td>
+                    <td><a href="{% url 'burials:detail' item.id %}">{{ item.burial_number }}</a></td>
+                    <td>{{ item.cemetery_name }}</td>
+                    <td>{{ item.quarter_name }}</td>
+                    <td>{{ item.burial_place_number }}</td>
+                    <td>{{ item.burial_date|default:"—" }}</td>
+                    <td>{{ item.responsible_person_full_name|default:"—" }}</td>
+                </tr>
+            {% empty %}
+                <tr><td colspan="7">Захоронения не найдены.</td></tr>
+            {% endfor %}
+        </tbody>
+    </table>
+</div>
+{% endblock %}

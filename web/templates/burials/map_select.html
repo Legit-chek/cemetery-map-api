@@ -1,0 +1,105 @@
+{% extends "base.html" %}
+{% load ui_labels %}
+
+{% block title %}Выбор места на карте{% endblock %}
+
+{% block content %}
+<div class="card">
+    <h1>Выбор места: {{ cemetery.name }}</h1>
+    <p class="muted">На зелёной территории показаны отдельные ячейки мест захоронения. Для выбора доступны свободные места и текущее место редактируемой записи.</p>
+    <p><a href="{% if mode == 'edit' %}{% url 'burials:edit' burial_id %}{% else %}{% url 'burials:create' %}{% endif %}">Вернуться к форме</a></p>
+    <div class="map-legend">
+        <span class="map-legend__item"><span class="map-legend__swatch" style="background:#365f32;"></span>Территория</span>
+        <span class="map-legend__item"><span class="map-legend__swatch" style="background:rgba(104,175,255,.45);"></span>Свободное место</span>
+        <span class="map-legend__item"><span class="map-legend__swatch" style="background:rgba(78,140,255,.72);"></span>Текущее место</span>
+        <span class="map-legend__item"><span class="map-legend__swatch" style="background:rgba(214,99,99,.52);"></span>Занятое место</span>
+    </div>
+    <div class="map-shell map-shell--viewer">
+        <svg class="map-svg map-svg--viewer" viewBox="{{ map_data.viewport.min_x }} {{ map_data.viewport.min_y }} {{ map_data.viewport.width|default:10 }} {{ map_data.viewport.height|default:10 }}" xmlns="http://www.w3.org/2000/svg">
+            <defs>
+                <pattern id="territory-grid-select" width="1" height="1" patternUnits="userSpaceOnUse">
+                    <rect width="1" height="1" fill="#365f32"></rect>
+                    <path d="M 1 0 L 0 0 0 1" fill="none" stroke="#e6ffe6" stroke-opacity="0.14" stroke-width="0.04"></path>
+                </pattern>
+            </defs>
+            <rect
+                class="map-territory"
+                x="{{ map_data.viewport.min_x }}"
+                y="{{ map_data.viewport.min_y }}"
+                width="{{ map_data.viewport.width|default:10 }}"
+                height="{{ map_data.viewport.height|default:10 }}"
+                fill="url(#territory-grid-select)"
+            />
+            {% for place in map_data.places %}
+                {% if place.is_selectable %}
+                    <a href="#place-{{ place.id }}" class="map-link" data-place-id="{{ place.id }}">
+                        <rect
+                            x="{{ place.x }}"
+                            y="{{ place.y }}"
+                            width="{{ place.width }}"
+                            height="{{ place.height }}"
+                            class="map-place {% if place.id == current_place_id %}map-place--current{% else %}map-place--free{% endif %}"
+                        />
+                    </a>
+                {% else %}
+                    <rect
+                        x="{{ place.x }}"
+                        y="{{ place.y }}"
+                        width="{{ place.width }}"
+                        height="{{ place.height }}"
+                        class="map-place map-place--occupied"
+                    />
+                {% endif %}
+                <text class="map-text" x="{{ place.x|add:'0.08' }}" y="{{ place.y|add:'0.62' }}">{{ place.place_number }}</text>
+                <text class="map-dimensions" x="{{ place.x|add:'0.08' }}" y="{{ place.y|add:'1.08' }}">{{ place.width_m }}×{{ place.height_m }} м</text>
+            {% empty %}
+                <text x="0" y="1" font-size="0.6">Нет мест для отображения</text>
+            {% endfor %}
+        </svg>
+    </div>
+    <form id="map-choose-form" method="post" action="{% url 'burials:map-choose' %}">
+        {% csrf_token %}
+        <input type="hidden" name="mode" value="{{ mode }}">
+        <input type="hidden" name="burial_id" value="{{ burial_id|default:'' }}">
+        <input type="hidden" name="place_id" id="selected-place-id" value="">
+    </form>
+    <table style="margin-top: 16px;">
+        <thead>
+            <tr>
+                <th>Место</th>
+                <th>Квартал</th>
+                <th>Статус</th>
+                <th>Действие</th>
+            </tr>
+        </thead>
+        <tbody>
+            {% for place in map_data.places %}
+                <tr id="place-{{ place.id }}">
+                    <td>{{ place.place_number }}</td>
+                    <td>{{ place.quarter_name|default:"—" }}</td>
+                    <td><span class="pill pill--{{ place.status|badge_class }}">{{ place.status|status_label }}</span></td>
+                    <td>
+                        {% if place.is_selectable %}
+                            <button class="button button-secondary" type="button" onclick="choosePlace('{{ place.id }}')">Выбрать</button>
+                        {% else %}
+                            <span class="muted">Недоступно</span>
+                        {% endif %}
+                    </td>
+                </tr>
+            {% endfor %}
+        </tbody>
+    </table>
+</div>
+<script>
+function choosePlace(placeId) {
+    document.getElementById('selected-place-id').value = placeId;
+    document.getElementById('map-choose-form').submit();
+}
+document.querySelectorAll('[data-place-id]').forEach((element) => {
+    element.addEventListener('click', (event) => {
+        event.preventDefault();
+        choosePlace(element.dataset.placeId);
+    });
+});
+</script>
+{% endblock %}

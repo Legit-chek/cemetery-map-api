@@ -1,0 +1,19 @@
+{% extends "base.html" %}
+
+{% block title %}Редактор схемы недоступен{% endblock %}
+
+{% block content %}
+<div class="card">
+    <h1 style="margin-top: 0;">Редактор схемы мест временно недоступен</h1>
+    <div class="banner banner--warning">
+        Не удалось загрузить редактор схемы. Проверьте данные кладбища или попробуйте позже.
+    </div>
+    <p class="muted">
+        Если проблема повторяется, проверьте backend-логи и корректность данных по кладбищу, кварталам и местам.
+    </p>
+    <div class="inline-list">
+        <a class="button" href="{% url 'cemeteries:detail' cemetery.id %}" style="text-decoration: none;">К карточке кладбища</a>
+        <a class="button button-secondary" href="{% url 'dashboard:home' %}" style="text-decoration: none;">На главную</a>
+    </div>
+</div>
+{% endblock %}

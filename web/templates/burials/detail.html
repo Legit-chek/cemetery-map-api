@@ -1,0 +1,34 @@
+{% extends "base.html" %}
+{% load ui_labels %}
+
+{% block title %}{{ burial.deceased_full_name }}{% endblock %}
+
+{% block content %}
+<div class="card">
+    <div style="display: flex; justify-content: space-between; gap: 16px; align-items: flex-start;">
+        <div>
+            <h1>{{ burial.deceased_full_name }}</h1>
+            <p class="muted">Номер: {{ burial.burial_number }}</p>
+        </div>
+        <div>
+            <a class="button" href="{% url 'burials:edit' burial.id %}" style="text-decoration: none;">Редактировать</a>
+        </div>
+    </div>
+    <table>
+        <tbody>
+            <tr><th>Кладбище</th><td>{{ burial.cemetery_name }}</td></tr>
+            <tr><th>Квартал</th><td>{{ burial.quarter_name|default:"—" }}</td></tr>
+            <tr><th>Место</th><td>{{ burial.burial_place_number|default:"—" }}</td></tr>
+            <tr><th>Тип</th><td>{{ burial.type|place_type_label }}</td></tr>
+            <tr><th>Статус</th><td><span class="pill pill--{{ burial.status|badge_class }}">{{ burial.status|status_label }}</span></td></tr>
+            <tr><th>Дата рождения</th><td>{{ burial.deceased_birth_date|default:"—" }}</td></tr>
+            <tr><th>Дата смерти</th><td>{{ burial.deceased_death_date|default:"—" }}</td></tr>
+            <tr><th>Дата захоронения</th><td>{{ burial.burial_date|default:"—" }}</td></tr>
+            <tr><th>Ответственный</th><td>{{ burial.responsible_person_full_name|default:"—" }}</td></tr>
+            <tr><th>Телефон</th><td>{{ burial.responsible_person_phone|default:"—" }}</td></tr>
+            <tr><th>Ритуальная компания</th><td>{{ burial.funeral_company|default:"—" }}</td></tr>
+            <tr><th>Примечание</th><td>{{ burial.notes|default:"—" }}</td></tr>
+        </tbody>
+    </table>
+</div>
+{% endblock %}

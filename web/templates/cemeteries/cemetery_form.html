@@ -1,0 +1,31 @@
+{% extends "base.html" %}
+
+{% block title %}{% if mode == "create" %}Новое кладбище{% else %}Редактирование кладбища{% endif %}{% endblock %}
+
+{% block content %}
+<div class="card">
+    <h1>{% if mode == "create" %}Добавление кладбища{% else %}Редактирование кладбища{% endif %}</h1>
+    <p class="muted">Заполните основные данные кладбища. Все изменения сохраняются через API и становятся общими для web, mobile и desktop.</p>
+    <form method="post">
+        {% csrf_token %}
+        {% if form.non_field_errors %}
+            <div class="banner banner--warning">{{ form.non_field_errors }}</div>
+        {% endif %}
+        {% for field in form %}
+            <div class="field">
+                <label for="{{ field.id_for_label }}">{{ field.label }}</label>
+                {{ field }}
+                {% if field.errors %}<div class="muted">{{ field.errors|join:", " }}</div>{% endif %}
+            </div>
+        {% endfor %}
+        <div class="inline-list">
+            <button class="button" type="submit">Сохранить</button>
+            {% if cemetery %}
+                <a class="button button-secondary" href="{% url 'cemeteries:detail' cemetery.id %}" style="text-decoration:none;">Отмена</a>
+            {% else %}
+                <a class="button button-secondary" href="{% url 'cemeteries:list' %}" style="text-decoration:none;">Отмена</a>
+            {% endif %}
+        </div>
+    </form>
+</div>
+{% endblock %}

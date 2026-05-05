@@ -1,0 +1,45 @@
+{% extends "base.html" %}
+{% load ui_labels %}
+
+{% block title %}Места захоронений{% endblock %}
+
+{% block content %}
+<div class="card">
+    <h1>Места захоронений</h1>
+    <form method="get" class="filters">
+        <input type="text" name="cemetery_id" placeholder="ID кладбища" value="{{ request.GET.cemetery_id }}">
+        <input type="text" name="quarter_id" placeholder="ID квартала" value="{{ request.GET.quarter_id }}">
+        <input type="text" name="q" placeholder="Номер места" value="{{ request.GET.q }}">
+        <select name="status">
+            <option value="">Все статусы</option>
+            <option value="free" {% if request.GET.status == "free" %}selected{% endif %}>Свободно</option>
+            <option value="occupied" {% if request.GET.status == "occupied" %}selected{% endif %}>Занято</option>
+        </select>
+        <button class="button" type="submit">Фильтровать</button>
+    </form>
+    <table>
+        <thead>
+            <tr>
+                <th>Номер</th>
+                <th>Кладбище</th>
+                <th>Квартал</th>
+                <th>Статус</th>
+                <th>Тип</th>
+            </tr>
+        </thead>
+        <tbody>
+            {% for item in data.items %}
+                <tr>
+                    <td>{{ item.place_number }}</td>
+                    <td>{{ item.cemetery_name }}</td>
+                    <td>{{ item.quarter_name|default:"—" }}</td>
+                    <td><span class="pill pill--{{ item.status|badge_class }}">{{ item.status|status_label }}</span></td>
+                    <td>{{ item.place_type|place_type_label }}</td>
+                </tr>
+            {% empty %}
+                <tr><td colspan="5">Места не найдены.</td></tr>
+            {% endfor %}
+        </tbody>
+    </table>
+</div>
+{% endblock %}

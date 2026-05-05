@@ -1,0 +1,77 @@
+{% extends "base.html" %}
+{% load ui_labels %}
+
+{% block title %}{{ cemetery.name }}{% endblock %}
+
+{% block content %}
+<div class="card">
+    <h1>{{ cemetery.name }}</h1>
+    <p class="muted">{{ cemetery.address }}</p>
+    <p>Статус: <span class="pill pill--{{ cemetery.status|badge_class }}">{{ cemetery.status|status_label }}</span> | Площадь: {{ cemetery.area }} га</p>
+    {% if cemetery.notes %}<p class="muted">{{ cemetery.notes }}</p>{% endif %}
+    <p>Кварталы: {{ cemetery.stats.quarter_count }} | Места: {{ cemetery.stats.burial_place_count }} | Свободно: {{ cemetery.stats.free_place_count }} | Захоронения: {{ cemetery.stats.burial_count }}</p>
+    <p class="inline-list">
+        <a href="{% url 'cemeteries:edit' cemetery.id %}">Редактировать кладбище</a>
+        <a href="{% url 'cemeteries:quarter-create' cemetery.id %}">Добавить квартал</a>
+        <a href="{% url 'cemeteries:map' cemetery.id %}">Открыть схему кладбища</a>
+        <a href="{% url 'cemeteries:map-editor' cemetery.id %}">Редактор схемы мест</a>
+    </p>
+</div>
+
+<div class="card" style="margin-top: 16px;">
+    <h2>Кварталы</h2>
+    <table>
+        <thead>
+            <tr>
+                <th>Квартал</th>
+                <th>Статус</th>
+                <th>Геометрия</th>
+                <th>Места</th>
+                <th>Свободно</th>
+                <th>Захоронения</th>
+            </tr>
+        </thead>
+        <tbody>
+            {% for item in quarters.items %}
+                <tr>
+                    <td><a href="{% url 'cemeteries:quarter-detail' item.id %}">{{ item.name }}</a></td>
+                    <td><span class="pill pill--{{ item.status|badge_class }}">{{ item.status|status_label }}</span></td>
+                    <td>{{ item.width }} × {{ item.height }}</td>
+                    <td>{{ item.stats.burial_place_count }}</td>
+                    <td>{{ item.stats.free_place_count }}</td>
+                    <td>{{ item.stats.burial_count }}</td>
+                </tr>
+            {% empty %}
+                <tr><td colspan="6">Кварталы не найдены.</td></tr>
+            {% endfor %}
+        </tbody>
+    </table>
+</div>
+
+<div class="card" style="margin-top: 16px;">
+    <h2>Места захоронений</h2>
+    <p><a href="{% url 'cemeteries:places' %}?cemetery_id={{ cemetery.id }}">Открыть полный список мест</a></p>
+    <table>
+        <thead>
+            <tr>
+                <th>Номер</th>
+                <th>Квартал</th>
+                <th>Тип</th>
+                <th>Статус</th>
+            </tr>
+        </thead>
+        <tbody>
+            {% for item in places.items %}
+                <tr>
+                    <td>{{ item.place_number }}</td>
+                    <td>{{ item.quarter_name }}</td>
+                    <td>{{ item.place_type|place_type_label }}</td>
+                    <td><span class="pill pill--{{ item.status|badge_class }}">{{ item.status|status_label }}</span></td>
+                </tr>
+            {% empty %}
+                <tr><td colspan="4">Места не найдены.</td></tr>
+            {% endfor %}
+        </tbody>
+    </table>
+</div>
+{% endblock %}

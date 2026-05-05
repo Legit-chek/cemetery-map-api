@@ -1,0 +1,50 @@
+{% extends "base.html" %}
+{% load ui_labels %}
+
+{% block title %}Кладбища{% endblock %}
+
+{% block content %}
+<div class="card">
+    <div class="inline-list" style="justify-content:space-between; align-items:center;">
+        <h1>Кладбища</h1>
+        <a class="button" href="{% url 'cemeteries:create' %}" style="text-decoration:none;">Добавить кладбище</a>
+    </div>
+    <form method="get" class="filters">
+        <input type="text" name="search" placeholder="Поиск по названию" value="{{ request.GET.search }}">
+        <select name="status">
+            <option value="">Все статусы</option>
+            <option value="open" {% if request.GET.status == "open" %}selected{% endif %}>Открытое</option>
+            <option value="restricted" {% if request.GET.status == "restricted" %}selected{% endif %}>Ограничено</option>
+            <option value="closed" {% if request.GET.status == "closed" %}selected{% endif %}>Закрыто</option>
+        </select>
+        <button class="button" type="submit">Найти</button>
+    </form>
+    <p class="muted">Найдено: {{ data.total }}</p>
+    <table>
+        <thead>
+            <tr>
+                <th>Название</th>
+                <th>Статус</th>
+                <th>Кварталы</th>
+                <th>Места</th>
+                <th>Свободно</th>
+                <th>Захоронения</th>
+            </tr>
+        </thead>
+        <tbody>
+            {% for item in data.items %}
+                <tr>
+                    <td><a href="{% url 'cemeteries:detail' item.id %}">{{ item.name }}</a></td>
+                    <td><span class="pill pill--{{ item.status|badge_class }}">{{ item.status|status_label }}</span></td>
+                    <td>{{ item.stats.quarter_count }}</td>
+                    <td>{{ item.stats.burial_place_count }}</td>
+                    <td>{{ item.stats.free_place_count }}</td>
+                    <td>{{ item.stats.burial_count }}</td>
+                </tr>
+            {% empty %}
+                <tr><td colspan="6">Кладбища не найдены.</td></tr>
+            {% endfor %}
+        </tbody>
+    </table>
+</div>
+{% endblock %}

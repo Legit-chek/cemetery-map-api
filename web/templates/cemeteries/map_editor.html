@@ -1,0 +1,1335 @@
+{% extends "base.html" %}
+{% load ui_labels %}
+
+{% block title %}Редактор схемы мест {{ cemetery.name }}{% endblock %}
+
+{% block content %}
+<div class="card">
+    <div class="inline-list" style="justify-content: space-between; align-items: flex-start;">
+        <div>
+            <h1 style="margin-top: 0;">Редактор схемы мест: {{ cemetery.name }}</h1>
+            <p class="muted">
+                Основной сценарий: выберите квартал, нарисуйте место на зелёной территории, заполните данные захоронения и сохраните.
+                После сохранения место становится занятым, подсвечивается красным и больше не редактируется на карте.
+            </p>
+        </div>
+        <div class="inline-list">
+            <a href="{% url 'cemeteries:detail' cemetery.id %}">К карточке кладбища</a>
+            <a href="{% url 'cemeteries:map' cemetery.id %}">Режим просмотра</a>
+        </div>
+    </div>
+</div>
+
+{% if save_error %}
+    <div class="banner banner--warning" style="margin-top: 16px;">
+        <strong>Проверьте данные:</strong>
+        {{ save_error.message }}
+    </div>
+{% endif %}
+
+<div class="editor-layout" style="margin-top: 16px;">
+    <div class="card">
+        <div class="editor-tools">
+            <div style="min-width: 220px;">
+                <label for="editor-quarter-filter">Рабочий квартал</label>
+                <select id="editor-quarter-filter">
+                    <option value="">Все кварталы</option>
+                    {% for quarter in workspace.quarters %}
+                        <option value="{{ quarter.id }}" {% if selected_quarter_id == quarter.id %}selected{% endif %}>{{ quarter.name }}</option>
+                    {% endfor %}
+                </select>
+            </div>
+            <button class="button button-secondary" type="button" id="select-tool-button">Выбрать</button>
+            <button class="button button-secondary" type="button" id="draw-quarter-button">Добавить квартал</button>
+            <button class="button" type="button" id="draw-place-button">Добавить место</button>
+            <button class="button button-secondary" type="button" id="zoom-in-button">Zoom +</button>
+            <button class="button button-secondary" type="button" id="zoom-out-button">Zoom -</button>
+            <button class="button button-secondary" type="button" id="fit-button">Вписать</button>
+            <button class="button button-secondary" type="button" id="reset-view-button">Сброс</button>
+            <button class="button button-secondary" type="button" id="clear-selection-button">Снять выделение</button>
+            <div class="toolbar-spacer"></div>
+            <span class="muted">Зелёное поле — территория, границы кварталов подписаны, красный — занято, синий — выбрано</span>
+        </div>
+        <div class="map-legend">
+            <span class="map-legend__item"><span class="map-legend__swatch" style="background:#365f32;"></span>Территория</span>
+            <span class="map-legend__item"><span class="map-legend__swatch" style="background:rgba(32,74,40,.18);"></span>Квартал</span>
+            <span class="map-legend__item"><span class="map-legend__swatch" style="background:rgba(104,175,255,.38);"></span>Свободное место</span>
+            <span class="map-legend__item"><span class="map-legend__swatch" style="background:rgba(214,99,99,.52);"></span>Занятое место</span>
+            <span class="map-legend__item"><span class="map-legend__swatch" style="background:rgba(78,140,255,.72);"></span>Выбранное место</span>
+        </div>
+        <div class="map-shell map-shell--editor">
+            <svg
+                id="map-editor-svg"
+                class="map-svg map-svg--editor"
+                viewBox="{{ workspace.viewport.min_x }} {{ workspace.viewport.min_y }} {{ workspace.viewport.width }} {{ workspace.viewport.height }}"
+                xmlns="http://www.w3.org/2000/svg"
+            ></svg>
+        </div>
+        <p class="editor-grid-note">
+            Нажмите «Нарисовать место», протяните мышью внутри квартала и затем заполните данные захоронения справа.
+            Размеры в метрах меняют ячейку сразу на схеме ещё до сохранения.
+        </p>
+    </div>
+
+    <div class="card editor-sidebar">
+        <h2 style="margin-top: 0;">Панель карты</h2>
+
+        <div id="sidebar-empty" class="empty-state">
+            Выберите квартал или существующее место. Для нового квартала нажмите «Добавить квартал», для нового места — «Добавить место».
+        </div>
+
+        <div id="sidebar-quarter-shell" style="display:none;">
+            <div class="banner banner--info" id="quarter-banner">
+                Выбран квартал. После сохранения его границы фиксируются, а внутри него можно размещать новые места.
+            </div>
+            <form id="quarter-form" method="post" action="{% url 'cemeteries:map-editor-quarter-save' cemetery.id %}">
+                {% csrf_token %}
+                <input type="hidden" id="quarter-form-id" name="quarter_id">
+                <input type="hidden" id="quarter-form-selected-quarter-id" name="selected_quarter_id">
+                <div class="field">
+                    <label for="quarter-form-name">Название квартала</label>
+                    <input id="quarter-form-name" name="name" type="text" maxlength="100" required>
+                </div>
+                <div class="field">
+                    <label for="quarter-form-status">Статус</label>
+                    <select id="quarter-form-status" name="status">
+                        <option value="active">Активен</option>
+                        <option value="restricted">Ограничен</option>
+                        <option value="archived">Архив</option>
+                    </select>
+                </div>
+                <div class="grid-two">
+                    <div class="field">
+                        <label for="quarter-form-x">X</label>
+                        <input id="quarter-form-x" name="x" type="number" step="0.01" min="0" required>
+                    </div>
+                    <div class="field">
+                        <label for="quarter-form-y">Y</label>
+                        <input id="quarter-form-y" name="y" type="number" step="0.01" min="0" required>
+                    </div>
+                </div>
+                <div class="grid-two">
+                    <div class="field">
+                        <label for="quarter-form-width">Ширина</label>
+                        <input id="quarter-form-width" name="width" type="number" step="0.01" min="0.01" required>
+                    </div>
+                    <div class="field">
+                        <label for="quarter-form-height">Высота</label>
+                        <input id="quarter-form-height" name="height" type="number" step="0.01" min="0.01" required>
+                    </div>
+                </div>
+                <div class="field">
+                    <label for="quarter-form-notes">Примечание</label>
+                    <textarea id="quarter-form-notes" name="notes" rows="3"></textarea>
+                </div>
+                <div class="inline-list">
+                    <button class="button" id="save-quarter-button" type="submit">Сохранить квартал</button>
+                    <a class="button button-secondary" id="quarter-detail-link" href="#" style="text-decoration:none;">Открыть карточку</a>
+                </div>
+            </form>
+        </div>
+
+        <div id="sidebar-occupied" style="display: none;">
+            <div class="banner banner--warning">
+                Это занятое место. Перемещение, изменение размера и формы запрещены. Можно открыть карточку и изменить только данные захоронения.
+            </div>
+            <table>
+                <tbody>
+                    <tr><th>Номер места</th><td id="occupied-place-number">—</td></tr>
+                    <tr><th>Квартал</th><td id="occupied-quarter-name">—</td></tr>
+                    <tr><th>Форма</th><td id="occupied-shape">—</td></tr>
+                    <tr><th>Размеры</th><td id="occupied-dimensions">—</td></tr>
+                    <tr><th>ФИО умершего</th><td id="occupied-deceased-name">—</td></tr>
+                    <tr><th>Дата захоронения</th><td id="occupied-burial-date">—</td></tr>
+                    <tr><th>Ответственное лицо</th><td id="occupied-responsible">—</td></tr>
+                </tbody>
+            </table>
+            <div class="inline-list" style="margin-top: 12px;">
+                <a class="button" id="occupied-detail-link" href="#" style="text-decoration: none;">Открыть карточку</a>
+                <a class="button button-secondary" id="occupied-edit-link" href="#" style="text-decoration: none;">Редактировать захоронение</a>
+                <button class="button button-secondary" type="button" disabled>Удаление будет добавлено позже</button>
+            </div>
+        </div>
+
+        <div id="sidebar-form-shell" style="display: none;">
+            <div class="banner banner--info" id="free-place-banner">
+                После сохранения место сразу станет занятым и закрепится на схеме.
+            </div>
+
+            <div class="field">
+                <label>Геометрия места</label>
+                <div class="empty-state" id="geometry-summary">
+                    Место ещё не выбрано.
+                </div>
+            </div>
+
+            <form id="map-burial-form" method="post" action="{% url 'cemeteries:map-editor-save' cemetery.id %}">
+                {% csrf_token %}
+                <input type="hidden" id="field-existing-burial-place-id" name="existing_burial_place_id">
+                <input type="hidden" id="field-place-type" name="place_type" value="single">
+                <input type="hidden" id="field-x" name="x">
+                <input type="hidden" id="field-y" name="y">
+                <input type="hidden" id="field-width" name="width">
+                <input type="hidden" id="field-height" name="height">
+                <input type="hidden" id="field-rotation" name="rotation" value="0">
+
+                <div class="field">
+                    <label for="field-place-number">Номер места</label>
+                    <input id="field-place-number" name="place_number" type="text" maxlength="100" required>
+                </div>
+
+                <div class="grid-two">
+                    <div class="field">
+                        <label for="field-quarter-id">Квартал</label>
+                        <select id="field-quarter-id" name="quarter_id">
+                            <option value="">Без квартала</option>
+                            {% for quarter in workspace.quarters %}
+                                <option value="{{ quarter.id }}">{{ quarter.name }}</option>
+                            {% endfor %}
+                        </select>
+                    </div>
+                    <div class="field">
+                        <label for="field-shape">Форма</label>
+                        <select id="field-shape" name="shape">
+                            <option value="rectangle">Прямоугольник</option>
+                            <option value="square">Квадрат</option>
+                        </select>
+                    </div>
+                </div>
+
+                <div class="grid-two">
+                    <div class="field">
+                        <label for="field-width-m">Ширина, м</label>
+                        <input id="field-width-m" name="width_m" type="number" step="0.01" min="0.01" required>
+                    </div>
+                    <div class="field">
+                        <label for="field-height-m">Длина, м</label>
+                        <input id="field-height-m" name="height_m" type="number" step="0.01" min="0.01" required>
+                    </div>
+                </div>
+
+                <div class="field">
+                    <label for="field-deceased-full-name">ФИО умершего</label>
+                    <input id="field-deceased-full-name" name="deceased_full_name" type="text" maxlength="255" required>
+                </div>
+
+                <div class="grid-two">
+                    <div class="field">
+                        <label for="field-deceased-birth-date">Дата рождения</label>
+                        <input id="field-deceased-birth-date" name="deceased_birth_date" type="date">
+                    </div>
+                    <div class="field">
+                        <label for="field-deceased-death-date">Дата смерти</label>
+                        <input id="field-deceased-death-date" name="deceased_death_date" type="date">
+                    </div>
+                </div>
+
+                <div class="field">
+                    <label for="field-burial-date">Дата захоронения</label>
+                    <input id="field-burial-date" name="burial_date" type="date">
+                </div>
+
+                <div class="field">
+                    <label for="field-responsible-person-full-name">ФИО ответственного лица</label>
+                    <input id="field-responsible-person-full-name" name="responsible_person_full_name" type="text" maxlength="255">
+                </div>
+
+                <div class="grid-two">
+                    <div class="field">
+                        <label for="field-responsible-person-phone">Телефон ответственного лица</label>
+                        <input id="field-responsible-person-phone" name="responsible_person_phone" type="text" maxlength="50">
+                    </div>
+                    <div class="field">
+                        <label for="field-funeral-company">Ритуальная компания</label>
+                        <input id="field-funeral-company" name="funeral_company" type="text" maxlength="255">
+                    </div>
+                </div>
+
+                <div class="field">
+                    <label for="field-notes">Примечание</label>
+                    <textarea id="field-notes" name="notes" rows="3"></textarea>
+                </div>
+
+                <div class="inline-list">
+                    <button class="button" id="save-burial-button" type="submit">Сохранить</button>
+                    <button class="button button-secondary" id="delete-selected-button" type="button">Удалить</button>
+                </div>
+            </form>
+        </div>
+    </div>
+</div>
+
+{{ workspace|json_script:"map-editor-workspace" }}
+{{ editor_draft|json_script:"map-editor-draft" }}
+{{ selected_place_id|json_script:"map-editor-selected-place" }}
+{{ selected_quarter_id|json_script:"map-editor-selected-quarter" }}
+
+<script>
+(() => {
+    const workspace = JSON.parse(document.getElementById("map-editor-workspace").textContent);
+    const draft = JSON.parse(document.getElementById("map-editor-draft").textContent || "{}");
+    const selectedPlaceToken = JSON.parse(document.getElementById("map-editor-selected-place").textContent || "null");
+    const selectedQuarterToken = JSON.parse(document.getElementById("map-editor-selected-quarter").textContent || "null");
+    const selectedPlaceId = selectedPlaceToken ? Number(selectedPlaceToken) : null;
+    const svgNs = "http://www.w3.org/2000/svg";
+    const unitsPerMeter = Number(workspace.constraints.preview_units_per_meter || 0.75);
+    const pixelsPerMeter = 31;
+    const rawToScreen = pixelsPerMeter / unitsPerMeter;
+    const gridStepMeters = 0.5;
+    const gridStepRaw = meterToUnits(gridStepMeters);
+
+    const svg = document.getElementById("map-editor-svg");
+    const quarterFilter = document.getElementById("editor-quarter-filter");
+    const sidebarEmpty = document.getElementById("sidebar-empty");
+    const sidebarQuarterShell = document.getElementById("sidebar-quarter-shell");
+    const sidebarOccupied = document.getElementById("sidebar-occupied");
+    const sidebarFormShell = document.getElementById("sidebar-form-shell");
+    const freePlaceBanner = document.getElementById("free-place-banner");
+    const geometrySummary = document.getElementById("geometry-summary");
+    const saveButton = document.getElementById("save-burial-button");
+    const deleteButton = document.getElementById("delete-selected-button");
+    const quarterFields = {
+        id: document.getElementById("quarter-form-id"),
+        selectedQuarterId: document.getElementById("quarter-form-selected-quarter-id"),
+        name: document.getElementById("quarter-form-name"),
+        status: document.getElementById("quarter-form-status"),
+        x: document.getElementById("quarter-form-x"),
+        y: document.getElementById("quarter-form-y"),
+        width: document.getElementById("quarter-form-width"),
+        height: document.getElementById("quarter-form-height"),
+        notes: document.getElementById("quarter-form-notes"),
+    };
+
+    const state = {
+        places: workspace.places.map(normalizePlace),
+        quarters: workspace.quarters.map(normalizeQuarter),
+        selectedId: selectedPlaceId,
+        selectedQuarterId: selectedQuarterToken ? Number(selectedQuarterToken) : null,
+        draftQuarter: null,
+        draftPlace: null,
+        mode: "select",
+        drawStart: null,
+        formDraft: draft || {},
+        viewBox: {
+            x: scaleRaw(workspace.viewport.min_x),
+            y: scaleRaw(workspace.viewport.min_y),
+            width: scaleRaw(workspace.viewport.width),
+            height: scaleRaw(workspace.viewport.height),
+        },
+        panStart: null,
+    };
+
+    const fields = {
+        existingBurialPlaceId: document.getElementById("field-existing-burial-place-id"),
+        placeNumber: document.getElementById("field-place-number"),
+        quarterId: document.getElementById("field-quarter-id"),
+        shape: document.getElementById("field-shape"),
+        widthM: document.getElementById("field-width-m"),
+        heightM: document.getElementById("field-height-m"),
+        x: document.getElementById("field-x"),
+        y: document.getElementById("field-y"),
+        width: document.getElementById("field-width"),
+        height: document.getElementById("field-height"),
+        rotation: document.getElementById("field-rotation"),
+        deceasedFullName: document.getElementById("field-deceased-full-name"),
+        deceasedBirthDate: document.getElementById("field-deceased-birth-date"),
+        deceasedDeathDate: document.getElementById("field-deceased-death-date"),
+        burialDate: document.getElementById("field-burial-date"),
+        responsiblePersonFullName: document.getElementById("field-responsible-person-full-name"),
+        responsiblePersonPhone: document.getElementById("field-responsible-person-phone"),
+        funeralCompany: document.getElementById("field-funeral-company"),
+        notes: document.getElementById("field-notes"),
+    };
+
+    applyViewBox();
+
+    quarterFilter.addEventListener("change", () => {
+        const url = new URL(window.location.href);
+        if (quarterFilter.value) {
+            url.searchParams.set("quarter_id", quarterFilter.value);
+        } else {
+            url.searchParams.delete("quarter_id");
+        }
+        url.searchParams.delete("selected_place_id");
+        window.location.href = url.toString();
+    });
+
+    document.getElementById("select-tool-button").addEventListener("click", () => {
+        state.mode = "select";
+        state.draftQuarter = null;
+        state.draftPlace = null;
+        state.drawStart = null;
+        svg.style.cursor = "grab";
+        syncSidebar();
+        render();
+    });
+
+    document.getElementById("draw-quarter-button").addEventListener("click", () => {
+        state.mode = "draw-quarter";
+        state.selectedId = null;
+        state.draftPlace = null;
+        state.draftQuarter = null;
+        svg.style.cursor = "crosshair";
+        syncSidebar();
+        render();
+    });
+
+    document.getElementById("draw-place-button").addEventListener("click", () => {
+        state.mode = "draw-place";
+        state.selectedId = null;
+        state.draftPlace = null;
+        state.draftQuarter = null;
+        state.formDraft = {
+            quarter_id: String(getEffectiveQuarterId() || ""),
+            shape: "rectangle",
+        };
+        svg.style.cursor = "crosshair";
+        syncSidebar();
+        render();
+    });
+
+    document.getElementById("clear-selection-button").addEventListener("click", () => {
+        state.mode = "select";
+        state.selectedId = null;
+        state.draftPlace = null;
+        state.draftQuarter = null;
+        state.drawStart = null;
+        state.formDraft = {};
+        svg.style.cursor = "grab";
+        syncSidebar();
+        render();
+    });
+
+    document.getElementById("zoom-in-button").addEventListener("click", () => zoomBy(0.85));
+    document.getElementById("zoom-out-button").addEventListener("click", () => zoomBy(1.18));
+    document.getElementById("fit-button").addEventListener("click", fitToContent);
+    document.getElementById("reset-view-button").addEventListener("click", resetView);
+
+    deleteButton.addEventListener("click", () => {
+        const selected = getSelectedPlace();
+        if (selected && selected.id === null) {
+            state.draftPlace = null;
+            state.formDraft = {};
+            state.mode = "select";
+            svg.style.cursor = "grab";
+            syncSidebar();
+            render();
+        }
+    });
+
+    document.getElementById("quarter-form").addEventListener("submit", () => {
+        document.getElementById("save-quarter-button").disabled = true;
+        document.getElementById("save-quarter-button").textContent = "Сохранение...";
+    });
+
+    document.getElementById("map-burial-form").addEventListener("submit", () => {
+        syncHiddenGeometry();
+        saveButton.disabled = true;
+        saveButton.textContent = "Сохранение...";
+    });
+
+    [
+        fields.placeNumber,
+        fields.quarterId,
+        fields.shape,
+        fields.widthM,
+        fields.heightM,
+        fields.deceasedFullName,
+        fields.deceasedBirthDate,
+        fields.deceasedDeathDate,
+        fields.burialDate,
+        fields.responsiblePersonFullName,
+        fields.responsiblePersonPhone,
+        fields.funeralCompany,
+        fields.notes,
+    ].forEach((element) => {
+        element.addEventListener("input", syncDraftValuesFromForm);
+        element.addEventListener("change", syncDraftValuesFromForm);
+    });
+
+    [
+        quarterFields.name,
+        quarterFields.status,
+        quarterFields.x,
+        quarterFields.y,
+        quarterFields.width,
+        quarterFields.height,
+        quarterFields.notes,
+    ].forEach((element) => {
+        element.addEventListener("input", syncQuarterValuesFromForm);
+        element.addEventListener("change", syncQuarterValuesFromForm);
+    });
+
+    svg.addEventListener("pointerdown", (event) => {
+        if (event.target.dataset.placeId) {
+            return;
+        }
+        if (event.target.dataset.quarterId) {
+            return;
+        }
+        if (state.mode === "draw-quarter") {
+            state.drawStart = clampPoint(toSvgPoint(event));
+            state.draftQuarter = buildDraftQuarter(state.drawStart);
+            state.selectedQuarterId = null;
+            syncSidebar();
+            render();
+            return;
+        }
+        if (state.mode === "draw-place") {
+            if (!getEffectiveQuarterId()) {
+                return;
+            }
+            state.drawStart = clampPoint(toSvgPoint(event));
+            state.draftPlace = buildDraftPlace(state.drawStart);
+            syncSidebar();
+            render();
+            return;
+        }
+        state.panStart = {
+            point: {x: event.clientX, y: event.clientY},
+            viewBox: {...state.viewBox},
+        };
+        svg.style.cursor = "grabbing";
+    });
+
+    svg.addEventListener("wheel", (event) => {
+        event.preventDefault();
+        zoomBy(event.deltaY > 0 ? 1.1 : 0.9);
+    }, {passive: false});
+
+    svg.addEventListener("click", (event) => {
+        if (event.target.dataset.placeId || event.target.dataset.quarterId) {
+            return;
+        }
+        if (state.mode === "select") {
+            state.selectedId = null;
+            state.draftPlace = null;
+            state.draftQuarter = null;
+            syncSidebar();
+            render();
+        }
+    });
+
+    svg.addEventListener("pointerleave", () => {
+        if (state.panStart) {
+            state.panStart = null;
+            if (state.mode === "select") {
+                svg.style.cursor = "grab";
+            }
+        }
+    });
+
+    svg.addEventListener("pointermove", (event) => {
+        if (state.mode === "draw-quarter" && state.drawStart && state.draftQuarter) {
+            updateDraftQuarterGeometry(state.draftQuarter, state.drawStart, clampPoint(toSvgPoint(event)));
+            syncSidebar();
+            render();
+            return;
+        }
+        if (state.mode === "draw-place" && state.drawStart && state.draftPlace) {
+            updateDraftGeometry(state.draftPlace, state.drawStart, clampPoint(toSvgPoint(event)));
+            syncSidebar();
+            render();
+            return;
+        }
+        if (state.panStart) {
+            const dx = event.clientX - state.panStart.point.x;
+            const dy = event.clientY - state.panStart.point.y;
+            state.viewBox.x = state.panStart.viewBox.x - dx;
+            state.viewBox.y = state.panStart.viewBox.y - dy;
+            applyViewBox();
+        }
+    });
+
+    window.addEventListener("pointerup", () => {
+        if (state.mode === "draw-quarter" && state.draftQuarter) {
+            state.mode = "select";
+            state.drawStart = null;
+            state.selectedQuarterId = null;
+            svg.style.cursor = "grab";
+            syncSidebar();
+            render();
+        } else if (state.mode === "draw-place" && state.draftPlace) {
+            state.mode = "select";
+            state.drawStart = null;
+            svg.style.cursor = "grab";
+            syncSidebar();
+            render();
+        }
+        state.panStart = null;
+        if (state.mode === "select") {
+            svg.style.cursor = "grab";
+        }
+    });
+
+    hydrateInitialSelection();
+    syncSidebar();
+    render();
+
+    function hydrateInitialSelection() {
+        if (!draft || !Object.keys(draft).length) {
+            return;
+        }
+        state.formDraft = draft;
+        if (draft.id) {
+            state.selectedId = Number(draft.id);
+            return;
+        }
+        state.draftPlace = normalizePlace({
+            id: null,
+            version: null,
+            owner_id: workspace.owner_id,
+            cemetery_id: workspace.cemetery_id,
+            quarter_id: draft.quarter_id ? Number(draft.quarter_id) : null,
+            quarter_name: getQuarterById(draft.quarter_id ? Number(draft.quarter_id) : null)?.name || null,
+            place_number: draft.place_number || "",
+            place_type: "single",
+            status: "free",
+            x: Number(draft.x || 0),
+            y: Number(draft.y || 0),
+            width: Number(draft.width || 1),
+            height: Number(draft.height || 1),
+            rotation: Number(draft.rotation || 0),
+            width_m: Number(draft.width_m || 1),
+            height_m: Number(draft.height_m || 1),
+            shape: draft.shape || "rectangle",
+            burial_id: null,
+            deceased_full_name: null,
+            burial_date: null,
+            responsible_person_full_name: null,
+            notes: draft.notes || "",
+        });
+        clampDraftToQuarter(state.draftPlace);
+    }
+
+    function render() {
+        svg.replaceChildren();
+        svg.appendChild(buildDefs());
+        svg.appendChild(svgElement("rect", {
+            class: "map-territory",
+            x: scaleRaw(workspace.viewport.min_x),
+            y: scaleRaw(workspace.viewport.min_y),
+            width: scaleRaw(workspace.viewport.width),
+            height: scaleRaw(workspace.viewport.height),
+            fill: "url(#territory-grid-editor)",
+        }));
+        state.quarters.forEach((quarter) => svg.appendChild(renderQuarter(quarter)));
+        if (state.draftQuarter) {
+            svg.appendChild(renderQuarter(state.draftQuarter, true));
+        }
+        const selected = getSelectedPlace();
+        state.places.forEach((place) => svg.appendChild(renderPlace(place, selected && selected.id === place.id, false)));
+        if (state.draftPlace) {
+            svg.appendChild(renderPlace(state.draftPlace, true, true));
+        }
+    }
+
+    function syncSidebar() {
+        const selected = getSelectedPlace();
+        const selectedQuarter = getSelectedQuarter();
+        const occupied = selected && selected.status === "occupied";
+        const canCreateBurial = selected && selected.status !== "occupied";
+
+        sidebarEmpty.style.display = selected || selectedQuarter ? "none" : "block";
+        sidebarQuarterShell.style.display = selectedQuarter && !selected ? "block" : "none";
+        sidebarOccupied.style.display = occupied ? "block" : "none";
+        sidebarFormShell.style.display = canCreateBurial ? "block" : "none";
+
+        if (!selected && !selectedQuarter) {
+            geometrySummary.textContent = "Место ещё не выбрано.";
+            return;
+        }
+
+        if (selectedQuarter && !selected) {
+            renderQuarterSidebar(selectedQuarter);
+            return;
+        }
+
+        if (occupied) {
+            renderOccupiedSidebar(selected);
+            return;
+        }
+
+        renderFormSidebar(selected);
+    }
+
+    function renderOccupiedSidebar(place) {
+        document.getElementById("occupied-place-number").textContent = place.place_number || "—";
+        document.getElementById("occupied-quarter-name").textContent = place.quarter_name || "Без квартала";
+        document.getElementById("occupied-shape").textContent = shapeLabel(place.shape);
+        document.getElementById("occupied-dimensions").textContent = `${formatNumber(place.width_m)} × ${formatNumber(place.height_m)} м`;
+        document.getElementById("occupied-deceased-name").textContent = place.deceased_full_name || "—";
+        document.getElementById("occupied-burial-date").textContent = place.burial_date || "—";
+        document.getElementById("occupied-responsible").textContent = place.responsible_person_full_name || "—";
+        const burialId = place.burial_id;
+        const detailLink = document.getElementById("occupied-detail-link");
+        const editLink = document.getElementById("occupied-edit-link");
+        detailLink.href = burialId ? `/burials/${burialId}/` : "#";
+        editLink.href = burialId ? `/burials/${burialId}/edit/` : "#";
+        detailLink.setAttribute("aria-disabled", burialId ? "false" : "true");
+        editLink.setAttribute("aria-disabled", burialId ? "false" : "true");
+    }
+
+    function renderQuarterSidebar(quarter) {
+        const isDraft = quarter.id === null;
+        document.getElementById("quarter-banner").textContent = isDraft
+            ? "Нарисован новый квартал. Заполните данные и сохраните его, после чего внутри него можно будет размещать места."
+            : "Выбран существующий квартал. Его границы зафиксированы; можно обновить только данные квартала или использовать его как рабочую зону.";
+        quarterFields.id.value = quarter.id ?? "";
+        quarterFields.selectedQuarterId.value = quarter.id ?? "";
+        quarterFields.name.value = quarter.name || "";
+        quarterFields.status.value = quarter.status || "active";
+        quarterFields.x.value = formatNumber(quarter.x);
+        quarterFields.y.value = formatNumber(quarter.y);
+        quarterFields.width.value = formatNumber(quarter.width);
+        quarterFields.height.value = formatNumber(quarter.height);
+        quarterFields.notes.value = quarter.notes || "";
+        quarterFields.x.readOnly = !isDraft;
+        quarterFields.y.readOnly = !isDraft;
+        quarterFields.width.readOnly = !isDraft;
+        quarterFields.height.readOnly = !isDraft;
+        document.getElementById("quarter-detail-link").href = quarter.id ? `/cemeteries/quarters/${quarter.id}/` : "#";
+    }
+
+    function renderFormSidebar(place) {
+        const isExistingFreePlace = place.id !== null;
+        freePlaceBanner.textContent = isExistingFreePlace
+            ? "Выбрано свободное место. После сохранения на нём будет создано реальное захоронение."
+            : "Нарисовано новое место. Заполните данные захоронения и сохраните его на карте.";
+        renderGeometrySummary(place);
+
+        fields.existingBurialPlaceId.value = isExistingFreePlace ? place.id : "";
+        fields.placeNumber.value = state.formDraft.place_number || place.place_number || "";
+        fields.quarterId.value = state.formDraft.quarter_id ?? place.quarter_id ?? getEffectiveQuarterId() ?? "";
+        fields.shape.value = state.formDraft.shape || place.shape || "rectangle";
+        fields.widthM.value = state.formDraft.width_m || formatNumber(place.width_m);
+        fields.heightM.value = state.formDraft.height_m || formatNumber(place.height_m);
+        fields.deceasedFullName.value = state.formDraft.deceased_full_name || "";
+        fields.deceasedBirthDate.value = state.formDraft.deceased_birth_date || "";
+        fields.deceasedDeathDate.value = state.formDraft.deceased_death_date || "";
+        fields.burialDate.value = state.formDraft.burial_date || "";
+        fields.responsiblePersonFullName.value = state.formDraft.responsible_person_full_name || "";
+        fields.responsiblePersonPhone.value = state.formDraft.responsible_person_phone || "";
+        fields.funeralCompany.value = state.formDraft.funeral_company || "";
+        fields.notes.value = state.formDraft.notes || "";
+
+        fields.placeNumber.readOnly = isExistingFreePlace;
+        fields.quarterId.disabled = isExistingFreePlace;
+        fields.shape.disabled = isExistingFreePlace;
+        fields.widthM.readOnly = isExistingFreePlace;
+        fields.heightM.readOnly = isExistingFreePlace || fields.shape.value === "square";
+
+        deleteButton.disabled = isExistingFreePlace;
+        deleteButton.textContent = isExistingFreePlace ? "Удаление будет добавлено позже" : "Удалить";
+        saveButton.disabled = false;
+        saveButton.textContent = "Сохранить";
+
+        syncHiddenGeometry();
+    }
+
+    function syncDraftValuesFromForm() {
+        const selected = getSelectedPlace();
+        if (!selected || selected.status === "occupied") {
+            return;
+        }
+
+        state.formDraft = {
+            ...state.formDraft,
+            place_number: fields.placeNumber.value,
+            quarter_id: fields.quarterId.value,
+            shape: fields.shape.value,
+            width_m: fields.widthM.value,
+            height_m: fields.heightM.value,
+            deceased_full_name: fields.deceasedFullName.value,
+            deceased_birth_date: fields.deceasedBirthDate.value,
+            deceased_death_date: fields.deceasedDeathDate.value,
+            burial_date: fields.burialDate.value,
+            responsible_person_full_name: fields.responsiblePersonFullName.value,
+            responsible_person_phone: fields.responsiblePersonPhone.value,
+            funeral_company: fields.funeralCompany.value,
+            notes: fields.notes.value,
+        };
+
+        selected.place_number = fields.placeNumber.value;
+        selected.quarter_id = fields.quarterId.value ? Number(fields.quarterId.value) : null;
+        selected.quarter_name = getQuarterById(selected.quarter_id)?.name || null;
+        selected.shape = fields.shape.value;
+
+        if (selected.id === null) {
+            applyDraftGeometryFromForm(selected);
+            clampDraftToQuarter(selected);
+        } else {
+            fields.heightM.readOnly = true;
+        }
+
+        renderGeometrySummary(selected);
+        syncHiddenGeometry();
+        render();
+    }
+
+    function syncHiddenGeometry() {
+        const selected = getSelectedPlace();
+        if (!selected) {
+            return;
+        }
+        fields.x.value = formatNumber(selected.x);
+        fields.y.value = formatNumber(selected.y);
+        fields.width.value = formatNumber(selected.width);
+        fields.height.value = formatNumber(selected.height);
+        if (fields.shape.value === "square" && selected.id === null) {
+            const side = Math.max(Number(fields.width.value), Number(fields.height.value));
+            fields.width.value = formatNumber(side);
+            fields.height.value = formatNumber(side);
+        }
+    }
+
+    function getSelectedPlace() {
+        if (state.draftPlace) {
+            return state.draftPlace;
+        }
+        if (state.selectedId !== null) {
+            return state.places.find((item) => item.id === state.selectedId) || null;
+        }
+        return null;
+    }
+
+    function getSelectedQuarter() {
+        if (state.draftQuarter) {
+            return state.draftQuarter;
+        }
+        if (state.selectedQuarterId !== null) {
+            return getQuarterById(state.selectedQuarterId);
+        }
+        return null;
+    }
+
+    function buildDraftPlace(point) {
+        const quarterId = getEffectiveQuarterId();
+        const quarter = getQuarterById(quarterId);
+        const widthM = 2.6;
+        const heightM = 1.9;
+        const width = meterToUnits(widthM);
+        const height = meterToUnits(heightM);
+        const initialPosition = quarter
+            ? findFirstAvailableSlot(quarter, width, height, point)
+            : {x: point.x, y: point.y};
+        return normalizePlace({
+            id: null,
+            version: null,
+            owner_id: workspace.owner_id,
+            cemetery_id: workspace.cemetery_id,
+            quarter_id: quarter ? quarter.id : null,
+            quarter_name: quarter ? quarter.name : null,
+            place_number: "",
+            place_type: "single",
+            status: "free",
+            x: initialPosition.x,
+            y: initialPosition.y,
+            width: width,
+            height: height,
+            rotation: 0,
+            width_m: widthM,
+            height_m: heightM,
+            shape: "rectangle",
+            burial_id: null,
+            deceased_full_name: null,
+            burial_date: null,
+            responsible_person_full_name: null,
+            notes: "",
+        });
+    }
+
+    function buildDraftQuarter(point) {
+        return normalizeQuarter({
+            id: null,
+            owner_id: workspace.owner_id,
+            cemetery_id: workspace.cemetery_id,
+            name: "",
+            status: "active",
+            x: point.x,
+            y: point.y,
+            width: snapRaw(meterToUnits(5)),
+            height: snapRaw(meterToUnits(4)),
+            notes: "",
+        });
+    }
+
+    function updateDraftGeometry(place, start, current) {
+        let width = Math.max(gridStepRaw, Math.abs(current.x - start.x));
+        let height = Math.max(gridStepRaw, Math.abs(current.y - start.y));
+        if ((state.formDraft.shape || place.shape) === "square") {
+            const side = Math.max(width, height);
+            width = side;
+            height = side;
+        }
+        place.x = snapRaw(current.x >= start.x ? start.x : start.x - width);
+        place.y = snapRaw(current.y >= start.y ? start.y : start.y - height);
+        place.width = snapRaw(width);
+        place.height = snapRaw(height);
+        place.width_m = unitToMeters(place.width);
+        place.height_m = place.shape === "square" ? place.width_m : unitToMeters(place.height);
+        clampDraftToQuarter(place);
+        state.formDraft.width_m = formatNumber(place.width_m);
+        state.formDraft.height_m = formatNumber(place.height_m);
+    }
+
+    function updateDraftQuarterGeometry(quarter, start, current) {
+        const width = Math.max(gridStepRaw * 4, Math.abs(current.x - start.x));
+        const height = Math.max(gridStepRaw * 4, Math.abs(current.y - start.y));
+        quarter.x = snapRaw(current.x >= start.x ? start.x : start.x - width);
+        quarter.y = snapRaw(current.y >= start.y ? start.y : start.y - height);
+        quarter.width = snapRaw(width);
+        quarter.height = snapRaw(height);
+    }
+
+    function clampPoint(point) {
+        const minX = Number(workspace.viewport.min_x);
+        const minY = Number(workspace.viewport.min_y);
+        const maxX = minX + Number(workspace.viewport.width);
+        const maxY = minY + Number(workspace.viewport.height);
+        return {
+            x: snapRaw(Math.min(Math.max(point.x, minX), maxX)),
+            y: snapRaw(Math.min(Math.max(point.y, minY), maxY)),
+        };
+    }
+
+    function toSvgPoint(event) {
+        const pt = svg.createSVGPoint();
+        pt.x = event.clientX;
+        pt.y = event.clientY;
+        const transformed = pt.matrixTransform(svg.getScreenCTM().inverse());
+        return {
+            x: screenToRaw(transformed.x),
+            y: screenToRaw(transformed.y),
+        };
+    }
+
+    function normalizePlace(place) {
+        return {
+            ...place,
+            id: place.id ?? null,
+            version: place.version ?? null,
+            quarter_id: place.quarter_id ?? null,
+            quarter_name: place.quarter_name ?? null,
+            x: Number(place.x),
+            y: Number(place.y),
+            width: Number(place.width),
+            height: Number(place.height),
+            rotation: Number(place.rotation || 0),
+            width_m: Number(place.width_m),
+            height_m: Number(place.height_m),
+            burial_id: place.burial_id ?? null,
+            deceased_full_name: place.deceased_full_name ?? null,
+            burial_date: place.burial_date ?? null,
+            responsible_person_full_name: place.responsible_person_full_name ?? null,
+            notes: place.notes || "",
+        };
+    }
+
+    function normalizeQuarter(quarter) {
+        return {
+            ...quarter,
+            id: quarter.id === null ? null : Number(quarter.id),
+            x: Number(quarter.x),
+            y: Number(quarter.y),
+            width: Number(quarter.width),
+            height: Number(quarter.height),
+            notes: quarter.notes || "",
+        };
+    }
+
+    function getEffectiveQuarterId() {
+        if (state.draftPlace?.quarter_id) {
+            return Number(state.draftPlace.quarter_id);
+        }
+        const selectedPlace = state.selectedId !== null
+            ? state.places.find((place) => place.id === state.selectedId)
+            : null;
+        if (selectedPlace?.quarter_id) {
+            return Number(selectedPlace.quarter_id);
+        }
+        if (fields.quarterId.value) {
+            return Number(fields.quarterId.value);
+        }
+        if (state.selectedQuarterId) {
+            return state.selectedQuarterId;
+        }
+        return state.quarters[0] ? Number(state.quarters[0].id) : null;
+    }
+
+    function getQuarterById(quarterId) {
+        if (!quarterId) {
+            return null;
+        }
+        return state.quarters.find((quarter) => Number(quarter.id) === Number(quarterId)) || null;
+    }
+
+    function clampDraftToQuarter(place) {
+        const quarter = getQuarterById(place.quarter_id || getEffectiveQuarterId());
+        if (!quarter) {
+            return;
+        }
+        place.quarter_id = quarter.id;
+        place.quarter_name = quarter.name;
+        place.x = snapRaw(clampNumber(place.x, quarter.x, quarter.x + quarter.width - place.width));
+        place.y = snapRaw(clampNumber(place.y, quarter.y, quarter.y + quarter.height - place.height));
+    }
+
+    function applyDraftGeometryFromForm(place) {
+        const widthM = positiveNumber(fields.widthM.value, place.width_m);
+        const heightM = fields.shape.value === "square"
+            ? widthM
+            : positiveNumber(fields.heightM.value, place.height_m);
+        place.width_m = widthM;
+        place.height_m = heightM;
+        place.width = snapRaw(meterToUnits(widthM));
+        place.height = fields.shape.value === "square" ? snapRaw(meterToUnits(widthM)) : snapRaw(meterToUnits(heightM));
+        if (fields.shape.value === "square") {
+            fields.heightM.value = formatNumber(widthM);
+            fields.heightM.readOnly = true;
+        } else {
+            fields.heightM.readOnly = false;
+        }
+    }
+
+    function syncQuarterValuesFromForm() {
+        const quarter = getSelectedQuarter();
+        if (!quarter) {
+            return;
+        }
+        quarter.name = quarterFields.name.value;
+        quarter.status = quarterFields.status.value;
+        if (quarter.id === null) {
+            quarter.x = positiveNumber(quarterFields.x.value, quarter.x);
+            quarter.y = positiveNumber(quarterFields.y.value, quarter.y);
+            quarter.width = positiveNumber(quarterFields.width.value, quarter.width);
+            quarter.height = positiveNumber(quarterFields.height.value, quarter.height);
+        }
+        quarter.notes = quarterFields.notes.value;
+        state.selectedQuarterId = quarter.id ?? null;
+        render();
+    }
+
+    function renderGeometrySummary(place) {
+        geometrySummary.replaceChildren();
+        const title = document.createElement("strong");
+        title.textContent = shapeLabel(place.shape);
+        geometrySummary.appendChild(title);
+        geometrySummary.appendChild(document.createElement("br"));
+        geometrySummary.appendChild(document.createTextNode(`Размер на схеме: ${Math.round(scaleRaw(place.width))} × ${Math.round(scaleRaw(place.height))} px`));
+        geometrySummary.appendChild(document.createElement("br"));
+        geometrySummary.appendChild(document.createTextNode(`Размер в метрах: ${formatNumber(place.width_m)} × ${formatNumber(place.height_m)} м`));
+    }
+
+    function buildDefs() {
+        const defs = svgElement("defs");
+        const cellSize = scaleMeters(gridStepMeters);
+        const pattern = svgElement("pattern", {
+            id: "territory-grid-editor",
+            width: String(cellSize),
+            height: String(cellSize),
+            patternUnits: "userSpaceOnUse",
+        });
+        pattern.appendChild(svgElement("rect", {width: String(cellSize), height: String(cellSize), fill: "#365f32"}));
+        pattern.appendChild(svgElement("path", {
+            d: `M ${cellSize} 0 L 0 0 0 ${cellSize}`,
+            fill: "none",
+            stroke: "#e6ffe6",
+            "stroke-opacity": "0.14",
+            "stroke-width": "1.1",
+        }));
+        defs.appendChild(pattern);
+        return defs;
+    }
+
+    function renderQuarter(quarter, isDraft = false) {
+        const activeQuarterId = getEffectiveQuarterId();
+        const group = svgElement("g");
+        const quarterX = scaleRaw(quarter.x);
+        const quarterY = scaleRaw(quarter.y);
+        const quarterWidth = scaleRaw(quarter.width);
+        const quarterHeight = scaleRaw(quarter.height);
+        const rect = svgElement("rect", {
+            class: `map-quarter${activeQuarterId === Number(quarter.id) ? " map-quarter--active" : ""}`,
+            x: quarterX,
+            y: quarterY,
+            width: quarterWidth,
+            height: quarterHeight,
+            "data-quarter-id": quarter.id ?? "draft",
+        });
+        if (isDraft) {
+            rect.setAttribute("stroke-dasharray", "10 8");
+        } else {
+            rect.dataset.quarterId = String(quarter.id);
+            rect.addEventListener("click", () => {
+                state.mode = "select";
+                state.selectedQuarterId = Number(quarter.id);
+                state.selectedId = null;
+                state.draftPlace = null;
+                state.draftQuarter = null;
+                fields.quarterId.value = String(quarter.id);
+                svg.style.cursor = "grab";
+                syncSidebar();
+                render();
+            });
+        }
+        group.appendChild(rect);
+        group.appendChild(svgElement("rect", {
+            class: "map-quarter-badge",
+            x: quarterX + 10,
+            y: quarterY + 10,
+            width: 62,
+            height: 24,
+        }));
+        group.appendChild(svgElement("text", {
+            class: "map-quarter-label",
+            x: quarterX + 20,
+            y: quarterY + 27,
+        }, quarter.name));
+        return group;
+    }
+
+    function renderPlace(place, isSelected, isDraft) {
+        const group = svgElement("g");
+        const x = scaleRaw(place.x);
+        const y = scaleRaw(place.y);
+        const width = scaleRaw(place.width);
+        const height = scaleRaw(place.height);
+        const compact = width < 88 || height < 54;
+        const rect = svgElement("rect", {
+            class: isSelected ? "map-place map-place--selected" : `map-place map-place--${place.status}`,
+            x: x,
+            y: y,
+            width: width,
+            height: height,
+        });
+        if (isDraft) {
+            rect.setAttribute("stroke-dasharray", "10 8");
+        } else {
+            rect.dataset.placeId = String(place.id);
+            rect.addEventListener("click", () => {
+                state.mode = "select";
+                state.drawStart = null;
+                state.draftPlace = null;
+                state.draftQuarter = null;
+                state.selectedId = Number(place.id);
+                state.selectedQuarterId = place.quarter_id ? Number(place.quarter_id) : state.selectedQuarterId;
+                state.formDraft = {};
+                svg.style.cursor = "grab";
+                syncSidebar();
+                render();
+            });
+        }
+        group.appendChild(rect);
+        group.appendChild(svgElement("rect", {
+            class: "map-place-label-bg",
+            x: x + 4,
+            y: y + 4,
+            width: Math.max(40, Math.min(width - 8, 124)),
+            height: compact ? 22 : 38,
+        }));
+        group.appendChild(svgElement("text", {
+            class: "map-text",
+            x: x + 10,
+            y: compact ? y + 18 : y + 20,
+        }, shortenLabel(isDraft ? "Новое место" : (place.place_number || "Место"), width)));
+        if (!compact && width >= 118 && height >= 62) {
+            group.appendChild(svgElement("text", {
+                class: "map-dimensions",
+                x: x + 10,
+                y: y + 40,
+            }, `${formatNumber(place.width_m)}×${formatNumber(place.height_m)} м`));
+        }
+        return group;
+    }
+
+    function svgElement(tag, attributes = {}, text = null) {
+        const element = document.createElementNS(svgNs, tag);
+        Object.entries(attributes).forEach(([key, value]) => {
+            if (value !== null && value !== undefined) {
+                element.setAttribute(key, String(value));
+            }
+        });
+        if (text !== null) {
+            element.textContent = text;
+        }
+        return element;
+    }
+
+    function meterToUnits(value) {
+        return Number(formatNumber(positiveNumber(value, 1) * unitsPerMeter));
+    }
+
+    function unitToMeters(value) {
+        return Number(formatNumber(Number(value) / unitsPerMeter));
+    }
+
+    function clampNumber(value, min, max) {
+        if (max < min) {
+            return min;
+        }
+        return Math.min(Math.max(Number(value), Number(min)), Number(max));
+    }
+
+    function snapRaw(value) {
+        return Number(formatNumber(Math.round(Number(value) / gridStepRaw) * gridStepRaw));
+    }
+
+    function intersectsExisting(place, exceptId = null) {
+        return state.places.some((existing) => {
+            if (exceptId !== null && existing.id === exceptId) {
+                return false;
+            }
+            if (existing.quarter_id !== place.quarter_id) {
+                return false;
+            }
+            return !(
+                place.x + place.width <= existing.x ||
+                existing.x + existing.width <= place.x ||
+                place.y + place.height <= existing.y ||
+                existing.y + existing.height <= place.y
+            );
+        });
+    }
+
+    function findFirstAvailableSlot(quarter, width, height, preferredPoint) {
+        const startX = snapRaw(Math.max(quarter.x, preferredPoint?.x ?? quarter.x + gridStepRaw));
+        const startY = snapRaw(Math.max(quarter.y, preferredPoint?.y ?? quarter.y + gridStepRaw));
+        const maxX = quarter.x + quarter.width - width;
+        const maxY = quarter.y + quarter.height - height;
+        for (let y = startY; y <= maxY; y = snapRaw(y + gridStepRaw)) {
+            for (let x = startX; x <= maxX; x = snapRaw(x + gridStepRaw)) {
+                const candidate = {
+                    x,
+                    y,
+                    width,
+                    height,
+                    quarter_id: quarter.id,
+                };
+                if (!intersectsExisting(candidate)) {
+                    return {x, y};
+                }
+            }
+        }
+        for (let y = quarter.y; y <= maxY; y = snapRaw(y + gridStepRaw)) {
+            for (let x = quarter.x; x <= maxX; x = snapRaw(x + gridStepRaw)) {
+                const candidate = {
+                    x,
+                    y,
+                    width,
+                    height,
+                    quarter_id: quarter.id,
+                };
+                if (!intersectsExisting(candidate)) {
+                    return {x, y};
+                }
+            }
+        }
+        return {
+            x: snapRaw(clampNumber(startX, quarter.x, maxX)),
+            y: snapRaw(clampNumber(startY, quarter.y, maxY)),
+        };
+    }
+
+    function scaleRaw(value) {
+        return Number(value) * rawToScreen;
+    }
+
+    function screenToRaw(value) {
+        return Number(value) / rawToScreen;
+    }
+
+    function scaleMeters(value) {
+        return Number(value) * pixelsPerMeter;
+    }
+
+    function shortenLabel(value, width) {
+        const safe = String(value || "Место");
+        const maxChars = Math.max(4, Math.floor((width - 18) / 8));
+        if (safe.length <= maxChars) {
+            return safe;
+        }
+        if (maxChars <= 5) {
+            return safe.slice(0, maxChars);
+        }
+        return `${safe.slice(0, maxChars - 1)}…`;
+    }
+
+    function shapeLabel(value) {
+        return value === "square" ? "Квадрат" : "Прямоугольник";
+    }
+
+    function positiveNumber(value, fallback) {
+        const number = Number(value);
+        if (Number.isNaN(number)) {
+            return fallback;
+        }
+        return Math.max(0.1, number);
+    }
+
+    function formatNumber(value) {
+        return Number(value).toFixed(2).replace(/\.00$/, "").replace(/(\.\d)0$/, "$1");
+    }
+
+    function applyViewBox() {
+        clampViewBox();
+        svg.setAttribute("viewBox", `${state.viewBox.x} ${state.viewBox.y} ${state.viewBox.width} ${state.viewBox.height}`);
+    }
+
+    function resetView() {
+        state.viewBox = {
+            x: scaleRaw(workspace.viewport.min_x),
+            y: scaleRaw(workspace.viewport.min_y),
+            width: scaleRaw(workspace.viewport.width),
+            height: scaleRaw(workspace.viewport.height),
+        };
+        applyViewBox();
+    }
+
+    function fitToContent() {
+        const items = [...state.quarters, ...state.places];
+        if (!items.length) {
+            resetView();
+            return;
+        }
+        const minX = Math.min(...items.map((item) => item.x));
+        const minY = Math.min(...items.map((item) => item.y));
+        const maxX = Math.max(...items.map((item) => item.x + item.width));
+        const maxY = Math.max(...items.map((item) => item.y + item.height));
+        const padding = 1;
+        state.viewBox = {
+            x: scaleRaw(Math.max(0, minX - padding)),
+            y: scaleRaw(Math.max(0, minY - padding)),
+            width: scaleRaw((maxX - minX) + padding * 2),
+            height: scaleRaw((maxY - minY) + padding * 2),
+        };
+        applyViewBox();
+    }
+
+    function zoomBy(factor) {
+        const centerX = state.viewBox.x + state.viewBox.width / 2;
+        const centerY = state.viewBox.y + state.viewBox.height / 2;
+        state.viewBox.width *= factor;
+        state.viewBox.height *= factor;
+        state.viewBox.x = centerX - state.viewBox.width / 2;
+        state.viewBox.y = centerY - state.viewBox.height / 2;
+        applyViewBox();
+    }
+
+    function clampViewBox() {
+        const minWidth = scaleRaw(Math.max(4, Number(workspace.viewport.width) * 0.22));
+        const minHeight = scaleRaw(Math.max(4, Number(workspace.viewport.height) * 0.22));
+        const maxWidth = scaleRaw(Number(workspace.viewport.width));
+        const maxHeight = scaleRaw(Number(workspace.viewport.height));
+        state.viewBox.width = clampNumber(state.viewBox.width, minWidth, maxWidth);
+        state.viewBox.height = clampNumber(state.viewBox.height, minHeight, maxHeight);
+        const territoryMinX = scaleRaw(workspace.viewport.min_x);
+        const territoryMinY = scaleRaw(workspace.viewport.min_y);
+        const territoryMaxX = territoryMinX + scaleRaw(workspace.viewport.width);
+        const territoryMaxY = territoryMinY + scaleRaw(workspace.viewport.height);
+        state.viewBox.x = clampNumber(state.viewBox.x, territoryMinX, territoryMaxX - state.viewBox.width);
+        state.viewBox.y = clampNumber(state.viewBox.y, territoryMinY, territoryMaxY - state.viewBox.height);
+    }
+})();
+</script>
+{% endblock %}

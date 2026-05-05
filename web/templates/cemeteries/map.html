@@ -1,0 +1,426 @@
+{% extends "base.html" %}
+{% load ui_labels %}
+
+{% block title %}Схема {{ cemetery.name }}{% endblock %}
+
+{% block content %}
+<div class="editor-layout">
+    <div class="card">
+        <h1>Схема: {{ cemetery.name }}</h1>
+        <p class="muted">Нажмите на место на карте, чтобы увидеть сведения о захоронении или информацию о свободном месте.</p>
+        <p><a href="{% url 'cemeteries:map-editor' cemetery.id %}">Перейти в редактор схемы</a></p>
+        <div class="filters">
+            <div>
+                <label for="viewer-quarter-filter">Квартал</label>
+                <select id="viewer-quarter-filter">
+                    <option value="">Все кварталы</option>
+                    {% for quarter in map_data.quarters %}
+                        <option value="{{ quarter.id }}" {% if selected_quarter_id == quarter.id %}selected{% endif %}>{{ quarter.name }}</option>
+                    {% endfor %}
+                </select>
+            </div>
+            <div class="inline-list" style="align-items:end;">
+                <button class="button button-secondary" type="button" id="viewer-zoom-in">Zoom +</button>
+                <button class="button button-secondary" type="button" id="viewer-zoom-out">Zoom -</button>
+                <button class="button button-secondary" type="button" id="viewer-fit">Вписать</button>
+                <button class="button button-secondary" type="button" id="viewer-reset">Сброс</button>
+            </div>
+        </div>
+        <div class="map-legend">
+            <span class="map-legend__item"><span class="map-legend__swatch" style="background:#365f32;"></span>Территория</span>
+            <span class="map-legend__item"><span class="map-legend__swatch" style="background:rgba(32,74,40,.18);"></span>Квартал</span>
+            <span class="map-legend__item"><span class="map-legend__swatch" style="background:rgba(104,175,255,.45);"></span>Свободное место</span>
+            <span class="map-legend__item"><span class="map-legend__swatch" style="background:rgba(214,99,99,.52);"></span>Занятое место</span>
+            <span class="map-legend__item"><span class="map-legend__swatch" style="background:rgba(78,140,255,.72);"></span>Выбранное место</span>
+        </div>
+        <div class="map-shell map-shell--viewer">
+            <svg id="viewer-map-svg" class="map-svg map-svg--viewer" viewBox="{{ map_data.viewport.min_x }} {{ map_data.viewport.min_y }} {{ map_data.viewport.width|default:10 }} {{ map_data.viewport.height|default:10 }}" xmlns="http://www.w3.org/2000/svg"></svg>
+        </div>
+    </div>
+
+    <div class="card editor-sidebar">
+        <h2 style="margin-top: 0;">Карточка места</h2>
+
+        <div id="map-sidebar-empty" class="empty-state">
+            Выберите место на схеме, чтобы увидеть сведения о захоронении или информацию о свободной ячейке.
+        </div>
+
+        <div id="map-sidebar-free" style="display: none;">
+            <div class="banner banner--info">Место свободно.</div>
+            <table>
+                <tbody>
+                    <tr><th>Номер места</th><td id="free-place-number">—</td></tr>
+                    <tr><th>Квартал</th><td id="free-quarter-name">—</td></tr>
+                    <tr><th>Размеры</th><td id="free-dimensions">—</td></tr>
+                    <tr><th>Форма</th><td id="free-shape">—</td></tr>
+                </tbody>
+            </table>
+        </div>
+
+        <div id="map-sidebar-occupied" style="display: none;">
+            <div class="banner banner--warning">Место занято. Ниже показаны сведения о захоронении.</div>
+            <table>
+                <tbody>
+                    <tr><th>ФИО умершего</th><td id="occupied-deceased-name">—</td></tr>
+                    <tr><th>Дата рождения</th><td id="occupied-birth-date">—</td></tr>
+                    <tr><th>Дата смерти</th><td id="occupied-death-date">—</td></tr>
+                    <tr><th>Дата захоронения</th><td id="occupied-burial-date">—</td></tr>
+                    <tr><th>Номер места</th><td id="occupied-place-number">—</td></tr>
+                    <tr><th>Квартал</th><td id="occupied-quarter-name">—</td></tr>
+                    <tr><th>Ответственное лицо</th><td id="occupied-responsible-name">—</td></tr>
+                    <tr><th>Телефон</th><td id="occupied-responsible-phone">—</td></tr>
+                    <tr><th>Ритуальная компания</th><td id="occupied-funeral-company">—</td></tr>
+                    <tr><th>Примечание</th><td id="occupied-notes">—</td></tr>
+                </tbody>
+            </table>
+        </div>
+    </div>
+</div>
+
+{{ map_data|json_script:"cemetery-map-data" }}
+{{ selected_place_id|json_script:"cemetery-map-selected-place" }}
+{{ selected_quarter_id|json_script:"cemetery-map-selected-quarter" }}
+
+<script>
+(() => {
+    const mapData = JSON.parse(document.getElementById("cemetery-map-data").textContent);
+    const selectedToken = JSON.parse(document.getElementById("cemetery-map-selected-place").textContent || "null");
+    const selectedQuarterToken = JSON.parse(document.getElementById("cemetery-map-selected-quarter").textContent || "null");
+    const svg = document.getElementById("viewer-map-svg");
+    const quarterFilter = document.getElementById("viewer-quarter-filter");
+    const svgNs = "http://www.w3.org/2000/svg";
+    const previewUnitsPerMeter = 0.75;
+    const pixelsPerMeter = 31;
+    const rawToScreen = pixelsPerMeter / previewUnitsPerMeter;
+
+    const sidebarEmpty = document.getElementById("map-sidebar-empty");
+    const sidebarFree = document.getElementById("map-sidebar-free");
+    const sidebarOccupied = document.getElementById("map-sidebar-occupied");
+
+    const state = {
+        places: mapData.places,
+        selectedId: selectedToken ? Number(selectedToken) : null,
+        selectedQuarterId: selectedQuarterToken ? Number(selectedQuarterToken) : null,
+        viewBox: {
+            x: scaleRaw(mapData.viewport.min_x),
+            y: scaleRaw(mapData.viewport.min_y),
+            width: scaleRaw(mapData.viewport.width),
+            height: scaleRaw(mapData.viewport.height),
+        },
+        panStart: null,
+    };
+
+    applyViewBox();
+
+    quarterFilter.addEventListener("change", () => {
+        const url = new URL(window.location.href);
+        if (quarterFilter.value) {
+            url.searchParams.set("quarter_id", quarterFilter.value);
+        } else {
+            url.searchParams.delete("quarter_id");
+        }
+        url.searchParams.delete("selected_place_id");
+        window.location.href = url.toString();
+    });
+
+    document.getElementById("viewer-zoom-in").addEventListener("click", () => zoomBy(0.85));
+    document.getElementById("viewer-zoom-out").addEventListener("click", () => zoomBy(1.18));
+    document.getElementById("viewer-fit").addEventListener("click", fitToContent);
+    document.getElementById("viewer-reset").addEventListener("click", resetView);
+
+    svg.addEventListener("wheel", (event) => {
+        event.preventDefault();
+        zoomBy(event.deltaY > 0 ? 1.1 : 0.9);
+    }, {passive: false});
+
+    svg.addEventListener("pointerdown", (event) => {
+        if (event.target.dataset.placeId) {
+            return;
+        }
+        state.panStart = {
+            point: {x: event.clientX, y: event.clientY},
+            viewBox: {...state.viewBox},
+        };
+        svg.style.cursor = "grabbing";
+    });
+
+    svg.addEventListener("pointermove", (event) => {
+        if (!state.panStart) {
+            return;
+        }
+        const dx = event.clientX - state.panStart.point.x;
+        const dy = event.clientY - state.panStart.point.y;
+        state.viewBox.x = state.panStart.viewBox.x - dx;
+        state.viewBox.y = state.panStart.viewBox.y - dy;
+        applyViewBox();
+    });
+
+    window.addEventListener("pointerup", () => {
+        state.panStart = null;
+        svg.style.cursor = "default";
+    });
+
+    render();
+    syncSidebar();
+
+    function render() {
+        svg.replaceChildren();
+        svg.appendChild(buildDefs());
+        svg.appendChild(svgElement("rect", {
+            class: "map-territory",
+            x: scaleRaw(mapData.viewport.min_x),
+            y: scaleRaw(mapData.viewport.min_y),
+            width: scaleRaw(mapData.viewport.width),
+            height: scaleRaw(mapData.viewport.height),
+            fill: "url(#territory-grid-view)",
+        }));
+        mapData.quarters.forEach((quarter) => svg.appendChild(renderQuarter(quarter)));
+        state.places.forEach((place) => svg.appendChild(renderPlace(place)));
+    }
+
+    function syncSidebar() {
+        const selected = getSelectedPlace();
+        sidebarEmpty.style.display = selected ? "none" : "block";
+        sidebarFree.style.display = selected && selected.status !== "occupied" ? "block" : "none";
+        sidebarOccupied.style.display = selected && selected.status === "occupied" ? "block" : "none";
+
+        if (!selected) {
+            return;
+        }
+        if (selected.status === "occupied") {
+            document.getElementById("occupied-deceased-name").textContent = selected.deceased_full_name || "—";
+            document.getElementById("occupied-birth-date").textContent = selected.deceased_birth_date || "—";
+            document.getElementById("occupied-death-date").textContent = selected.deceased_death_date || "—";
+            document.getElementById("occupied-burial-date").textContent = selected.burial_date || "—";
+            document.getElementById("occupied-place-number").textContent = selected.place_number || "—";
+            document.getElementById("occupied-quarter-name").textContent = selected.quarter_name || "Без квартала";
+            document.getElementById("occupied-responsible-name").textContent = selected.responsible_person_full_name || "—";
+            document.getElementById("occupied-responsible-phone").textContent = selected.responsible_person_phone || "—";
+            document.getElementById("occupied-funeral-company").textContent = selected.funeral_company || "—";
+            document.getElementById("occupied-notes").textContent = selected.notes || "—";
+            return;
+        }
+
+        document.getElementById("free-place-number").textContent = selected.place_number || "—";
+        document.getElementById("free-quarter-name").textContent = selected.quarter_name || "Без квартала";
+        document.getElementById("free-dimensions").textContent = `${formatNumber(selected.width_m)} × ${formatNumber(selected.height_m)} м`;
+        document.getElementById("free-shape").textContent = selected.shape === "square" ? "Квадрат" : "Прямоугольник";
+    }
+
+    function getSelectedPlace() {
+        if (state.selectedId === null) {
+            return null;
+        }
+        return state.places.find((place) => place.id === state.selectedId) || null;
+    }
+
+    function updateUrl() {
+        const url = new URL(window.location.href);
+        if (state.selectedId === null) {
+            url.searchParams.delete("selected_place_id");
+        } else {
+            url.searchParams.set("selected_place_id", String(state.selectedId));
+        }
+        window.history.replaceState({}, "", url);
+    }
+
+    function formatNumber(value) {
+        return Number(value).toFixed(2).replace(/\.00$/, "").replace(/(\.\d)0$/, "$1");
+    }
+
+    function buildDefs() {
+        const defs = svgElement("defs");
+        const cellSize = scaleMeters(0.5);
+        const pattern = svgElement("pattern", {
+            id: "territory-grid-view",
+            width: String(cellSize),
+            height: String(cellSize),
+            patternUnits: "userSpaceOnUse",
+        });
+        pattern.appendChild(svgElement("rect", {width: String(cellSize), height: String(cellSize), fill: "#365f32"}));
+        pattern.appendChild(svgElement("path", {
+            d: `M ${cellSize} 0 L 0 0 0 ${cellSize}`,
+            fill: "none",
+            stroke: "#e6ffe6",
+            "stroke-opacity": "0.14",
+            "stroke-width": "1.1",
+        }));
+        defs.appendChild(pattern);
+        return defs;
+    }
+
+    function renderQuarter(quarter) {
+        const group = svgElement("g");
+        const quarterX = scaleRaw(quarter.x);
+        const quarterY = scaleRaw(quarter.y);
+        const quarterWidth = scaleRaw(quarter.width);
+        const quarterHeight = scaleRaw(quarter.height);
+        group.appendChild(svgElement("rect", {
+            class: `map-quarter${state.selectedQuarterId === Number(quarter.id) ? " map-quarter--active" : ""}`,
+            x: quarterX,
+            y: quarterY,
+            width: quarterWidth,
+            height: quarterHeight,
+        }));
+        group.appendChild(svgElement("rect", {
+            class: "map-quarter-badge",
+            x: quarterX + 10,
+            y: quarterY + 10,
+            width: 62,
+            height: 24,
+        }));
+        group.appendChild(svgElement("text", {
+            class: "map-quarter-label",
+            x: quarterX + 20,
+            y: quarterY + 27,
+        }, quarter.name));
+        return group;
+    }
+
+    function renderPlace(place) {
+        const selected = getSelectedPlace();
+        const isSelected = selected && selected.id === place.id;
+        const group = svgElement("g", {"data-place-id": String(place.id)});
+        const x = scaleRaw(place.x);
+        const y = scaleRaw(place.y);
+        const width = scaleRaw(place.width);
+        const height = scaleRaw(place.height);
+        const compact = width < 88 || height < 54;
+        const rect = svgElement("rect", {
+            class: `map-place ${isSelected ? "map-place--selected" : `map-place--${place.status}`}`,
+            x: x,
+            y: y,
+            width: width,
+            height: height,
+            "data-place-id": String(place.id),
+        });
+        rect.addEventListener("click", () => {
+            state.selectedId = Number(place.id);
+            render();
+            syncSidebar();
+            updateUrl();
+        });
+        group.appendChild(rect);
+        const labelY = compact ? y + 18 : y + 20;
+        const dimY = compact ? y + 34 : y + 40;
+        group.appendChild(svgElement("rect", {
+            class: "map-place-label-bg",
+            x: x + 4,
+            y: y + 4,
+            width: Math.max(40, Math.min(width - 8, 124)),
+            height: compact ? 22 : 38,
+        }));
+        group.appendChild(svgElement("text", {
+            class: "map-text",
+            x: x + 10,
+            y: labelY,
+        }, shortenLabel(place.place_number, width)));
+        if (!compact && width >= 118 && height >= 62) {
+            group.appendChild(svgElement("text", {
+                class: "map-dimensions",
+                x: x + 10,
+                y: dimY,
+            }, `${formatNumber(place.width_m)}×${formatNumber(place.height_m)} м`));
+        }
+        return group;
+    }
+
+    function scaleRaw(value) {
+        return Number(value) * rawToScreen;
+    }
+
+    function scaleMeters(value) {
+        return Number(value) * pixelsPerMeter;
+    }
+
+    function applyViewBox() {
+        clampViewBox();
+        svg.setAttribute("viewBox", `${state.viewBox.x} ${state.viewBox.y} ${state.viewBox.width} ${state.viewBox.height}`);
+    }
+
+    function resetView() {
+        state.viewBox = {
+            x: scaleRaw(mapData.viewport.min_x),
+            y: scaleRaw(mapData.viewport.min_y),
+            width: scaleRaw(mapData.viewport.width),
+            height: scaleRaw(mapData.viewport.height),
+        };
+        applyViewBox();
+    }
+
+    function fitToContent() {
+        const items = [...mapData.quarters, ...state.places];
+        if (!items.length) {
+            resetView();
+            return;
+        }
+        const minX = Math.min(...items.map((item) => item.x));
+        const minY = Math.min(...items.map((item) => item.y));
+        const maxX = Math.max(...items.map((item) => item.x + item.width));
+        const maxY = Math.max(...items.map((item) => item.y + item.height));
+        const padding = 1;
+        state.viewBox = {
+            x: scaleRaw(Math.max(0, minX - padding)),
+            y: scaleRaw(Math.max(0, minY - padding)),
+            width: scaleRaw((maxX - minX) + padding * 2),
+            height: scaleRaw((maxY - minY) + padding * 2),
+        };
+        applyViewBox();
+    }
+
+    function zoomBy(factor) {
+        const centerX = state.viewBox.x + state.viewBox.width / 2;
+        const centerY = state.viewBox.y + state.viewBox.height / 2;
+        state.viewBox.width *= factor;
+        state.viewBox.height *= factor;
+        state.viewBox.x = centerX - state.viewBox.width / 2;
+        state.viewBox.y = centerY - state.viewBox.height / 2;
+        applyViewBox();
+    }
+
+    function clampViewBox() {
+        const minWidth = scaleRaw(Math.max(4, Number(mapData.viewport.width) * 0.22));
+        const minHeight = scaleRaw(Math.max(4, Number(mapData.viewport.height) * 0.22));
+        const maxWidth = scaleRaw(Number(mapData.viewport.width));
+        const maxHeight = scaleRaw(Number(mapData.viewport.height));
+        state.viewBox.width = clampNumber(state.viewBox.width, minWidth, maxWidth);
+        state.viewBox.height = clampNumber(state.viewBox.height, minHeight, maxHeight);
+        const territoryMinX = scaleRaw(mapData.viewport.min_x);
+        const territoryMinY = scaleRaw(mapData.viewport.min_y);
+        const territoryMaxX = territoryMinX + scaleRaw(mapData.viewport.width);
+        const territoryMaxY = territoryMinY + scaleRaw(mapData.viewport.height);
+        state.viewBox.x = clampNumber(state.viewBox.x, territoryMinX, territoryMaxX - state.viewBox.width);
+        state.viewBox.y = clampNumber(state.viewBox.y, territoryMinY, territoryMaxY - state.viewBox.height);
+    }
+
+    function clampNumber(value, min, max) {
+        return Math.max(min, Math.min(value, max));
+    }
+
+    function shortenLabel(value, width) {
+        const safe = String(value || "Место");
+        const maxChars = Math.max(4, Math.floor((width - 18) / 8));
+        if (safe.length <= maxChars) {
+            return safe;
+        }
+        if (maxChars <= 5) {
+            return safe.slice(0, maxChars);
+        }
+        return `${safe.slice(0, maxChars - 1)}…`;
+    }
+
+    function svgElement(tag, attributes = {}, text = null) {
+        const element = document.createElementNS(svgNs, tag);
+        Object.entries(attributes).forEach(([key, value]) => {
+            if (value !== null && value !== undefined) {
+                element.setAttribute(key, String(value));
+            }
+        });
+        if (text !== null) {
+            element.textContent = text;
+        }
+        return element;
+    }
+})();
+</script>
+{% endblock %}

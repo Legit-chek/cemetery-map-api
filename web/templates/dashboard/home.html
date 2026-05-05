@@ -1,0 +1,156 @@
+{% extends "base.html" %}
+{% load ui_labels %}
+
+{% block title %}Дашборд{% endblock %}
+
+{% block content %}
+<div class="card" style="margin-bottom: 16px;">
+    <h1>Дашборд менеджера</h1>
+    <p class="muted">Рабочая сводка по кладбищам, захоронениям и фоновым задачам.</p>
+    <p><strong>Пользователь:</strong> {{ current_user.full_name }} ({{ current_user.username }})</p>
+    <p><strong>Роли:</strong>
+        {% for role in current_user.roles %}
+            {{ role.name|role_label }}{% if not forloop.last %}, {% endif %}
+        {% endfor %}
+    </p>
+</div>
+
+{% if dashboard %}
+    {% if dashboard.summary.failed_tasks_total %}
+        <div class="banner banner--danger">
+            Есть фоновые задачи с ошибкой: {{ dashboard.summary.failed_tasks_total }}.
+        </div>
+    {% elif dashboard.summary.pending_tasks_total %}
+        <div class="banner banner--info">
+            В очереди или в работе фоновых задач: {{ dashboard.summary.pending_tasks_total }}.
+        </div>
+    {% endif %}
+
+    <div class="stats-grid">
+        <div class="stat-card">
+            <div class="stat-card__label">Кладбища</div>
+            <div class="stat-card__value">{{ dashboard.summary.cemeteries_total }}</div>
+        </div>
+        <div class="stat-card">
+            <div class="stat-card__label">Кварталы</div>
+            <div class="stat-card__value">{{ dashboard.summary.quarters_total }}</div>
+        </div>
+        <div class="stat-card">
+            <div class="stat-card__label">Места</div>
+            <div class="stat-card__value">{{ dashboard.summary.burial_places_total }}</div>
+        </div>
+        <div class="stat-card">
+            <div class="stat-card__label">Свободно</div>
+            <div class="stat-card__value">{{ dashboard.summary.free_places_total }}</div>
+        </div>
+        <div class="stat-card">
+            <div class="stat-card__label">Захоронения</div>
+            <div class="stat-card__value">{{ dashboard.summary.burials_total }}</div>
+        </div>
+    </div>
+
+    <div class="grid-two">
+        <div class="card">
+            <h2>Кладбища</h2>
+            {% if dashboard.cemeteries %}
+                <table>
+                    <thead>
+                        <tr>
+                            <th>Название</th>
+                            <th>Свободно</th>
+                            <th>Захоронения</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        {% for item in dashboard.cemeteries %}
+                            <tr>
+                                <td><a href="/cemeteries/{{ item.id }}/">{{ item.name }}</a></td>
+                                <td>{{ item.stats.free_place_count }}</td>
+                                <td>{{ item.stats.burial_count }}</td>
+                            </tr>
+                        {% endfor %}
+                    </tbody>
+                </table>
+            {% else %}
+                <div class="empty-state">Кладбища пока не найдены.</div>
+            {% endif %}
+        </div>
+
+        <div class="card">
+            <h2>Последние захоронения</h2>
+            {% if dashboard.recent_burials %}
+                <table>
+                    <thead>
+                        <tr>
+                            <th>ФИО</th>
+                            <th>Место</th>
+                            <th>Дата</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        {% for item in dashboard.recent_burials %}
+                            <tr>
+                                <td><a href="/burials/{{ item.id }}/">{{ item.deceased_full_name }}</a></td>
+                                <td>{{ item.cemetery_name }} / {{ item.quarter_name|default:"-" }} / {{ item.burial_place_number|default:"-" }}</td>
+                                <td>{{ item.burial_date|default:"-" }}</td>
+                            </tr>
+                        {% endfor %}
+                    </tbody>
+                </table>
+            {% else %}
+                <div class="empty-state">Захоронений пока нет.</div>
+            {% endif %}
+        </div>
+    </div>
+
+    <div class="card" style="margin-top: 16px;">
+        <h2>Фоновые задачи</h2>
+        {% if dashboard.recent_tasks %}
+            <table>
+                <thead>
+                    <tr>
+                        <th>Задача</th>
+                        <th>Статус</th>
+                        <th>Попытки</th>
+                        <th>Создана</th>
+                        <th>Результат</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    {% for task in dashboard.recent_tasks %}
+                        <tr>
+                            <td>{{ task.name|task_label }}<br><span class="muted">{{ task.task_id }}</span></td>
+                            <td>
+                                {% if task.status == "success" %}
+                                    <span class="pill pill--success">{{ task.status|status_label }}</span>
+                                {% elif task.status == "failed" %}
+                                    <span class="pill pill--danger">{{ task.status|status_label }}</span>
+                                {% elif task.status == "in_progress" %}
+                                    <span class="pill pill--info">{{ task.status|status_label }}</span>
+                                {% else %}
+                                    <span class="pill pill--warning">{{ task.status|status_label }}</span>
+                                {% endif %}
+                            </td>
+                            <td>{{ task.attempts }}</td>
+                            <td>{{ task.created_at|default:"-" }}</td>
+                            <td>
+                                {% if task.result.event %}
+                                    {{ task.result.event|event_label }} / запись №{{ task.result.burial_id }}
+                                {% elif task.result.error %}
+                                    {{ task.result.error }}
+                                {% else %}
+                                    {{ task.result|default:"-" }}
+                                {% endif %}
+                            </td>
+                        </tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+        {% else %}
+            <div class="empty-state">Фоновых задач пока нет.</div>
+        {% endif %}
+    </div>
+{% else %}
+    <div class="empty-state">Данные дашборда пока недоступны.</div>
+{% endif %}
+{% endblock %}
